@@ -157,7 +157,9 @@ class SecretsGuardTests(unittest.TestCase):
         # every run, and .gitignore covers it — so it is skipped
         # here rather than scanned.
         scanned = {TREE / "devsuite", TREE / "installer"}
-        skipped_top = {"tests", "render-venv", "build", "dist"}
+        # "tmp" is the PDF renderer's scratch folder, gitignored
+        # like the build output above; render scripts land there.
+        skipped_top = {"tests", "render-venv", "build", "dist", "tmp"}
         for path in TREE.rglob("*.py"):
             if "__pycache__" in path.parts:
                 continue
@@ -209,6 +211,29 @@ class NoBlueTests(unittest.TestCase):
         self.assertFalse(_is_blue("#f2ede3"))  # warm paper-white
         self.assertTrue(_is_blue("#4a90d9"))   # plain blue
         self.assertTrue(_is_blue("#5a6a7a"))   # blue-grey
+
+    def test_icon_asset_ships_and_is_a_512_png(self):
+        # The suite's icon (designed 2026-11-19, Joshua delegated
+        # it): the master ships in the package, and the installer
+        # and the app both read this exact file.
+        path = TREE / "devsuite" / "assets" / "icon.png"
+        self.assertTrue(path.is_file(), "devsuite/assets/icon.png")
+        data = path.read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(int.from_bytes(data[16:20], "big"), 512)
+        self.assertEqual(int.from_bytes(data[20:24], "big"), 512)
+
+    def test_stylesheet_styles_selection_with_the_accent(self):
+        # The platform paints an unstyled selection blue (found by
+        # the 2026-11-19 hands-on audit: the palette's selection bar
+        # was bright blue). The shared stylesheet must claim item
+        # selection for the bench green, or the leak comes back.
+        # Read as text: this guard runs on interpreters without Qt.
+        source = (TREE / "devsuite" / "ui" / "style.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("::item:selected", source)
+        self.assertIn('ACCENT = "#5aa75e"', source)  # bench green
 
 
 class VisibleTextCharacterTests(unittest.TestCase):

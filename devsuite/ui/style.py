@@ -17,7 +17,6 @@ MUTED = "#b3aa99"
 ACCENT = "#5aa75e"          # bench green: primary actions, focus
 ACCENT_HOVER = "#6cb86f"
 ACCENT_TEXT = "#14201a"     # dark text on the green button
-ACCENT_DISABLED = "#3a4a3c"
 
 CHAT_STYLESHEET = f"""
 QWidget {{
@@ -65,7 +64,7 @@ QPushButton#PrimaryButton:hover {{
     background: {ACCENT_HOVER};
 }}
 QPushButton#PrimaryButton:disabled {{
-    background: {ACCENT_DISABLED};
+    background: {SURFACE_RAISED};
     color: {MUTED};
 }}
 QLineEdit {{
@@ -106,6 +105,15 @@ QScrollBar::handle:vertical {{
     border-radius: 4px;
     min-height: 20px;
 }}
+QScrollBar:horizontal {{
+    background: {BACKGROUND};
+    height: 12px;
+}}
+QScrollBar::handle:horizontal {{
+    background: {BORDER};
+    border-radius: 4px;
+    min-width: 20px;
+}}
 QProgressBar {{
     border: 1px solid {BORDER};
     border-radius: 4px;
@@ -113,5 +121,17 @@ QProgressBar {{
 }}
 QProgressBar::chunk {{
     background: {ACCENT};
+}}
+QTreeWidget, QListWidget, QListView, QTreeView {{
+    outline: none;
+}}
+QTreeWidget::item:selected, QListWidget::item:selected,
+QListView::item:selected, QTreeView::item:selected {{
+    background: {ACCENT};
+    color: {ACCENT_TEXT};
+}}
+QTreeWidget::item:hover, QListWidget::item:hover,
+QListView::item:hover, QTreeView::item:hover {{
+    background: {SURFACE_HOVER};
 }}
 """

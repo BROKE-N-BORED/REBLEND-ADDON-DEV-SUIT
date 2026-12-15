@@ -1,6 +1,6 @@
 [project]
 name = "reblend-addon-dev-suite"
-version = "0.1.0"
+version = "0.2.0"
 description = "Reblend Add-on Dev Suite — a desktop workstation for building add-on packs for Reblend and Blender."
 requires-python = ">=3.10"
 authors = [{ name = "Broke n Bored" }]
@@ -31,4 +31,4 @@ include = ["devsuite*", "installer"]
 # installed package, so they must ride along as package data — without
 # them, starting a project from a template breaks after install.
 [tool.setuptools.package-data]
-devsuite = ["templates/**/README.md", "templates/**/*.py"]
+devsuite = ["templates/**/README.md", "templates/**/*.py", "assets/*.png"]

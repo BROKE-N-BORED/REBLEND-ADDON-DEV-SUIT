@@ -86,12 +86,14 @@ The zip is written as ``<project-id>-<version>-blender.zip`` and
 the ``build.json`` beside it records the project id, the project
 version, the target (``blender``), the test run id, and the date —
 so an add-on always traces back to the run that proved it (§9.4).
-The test harness is a later phase, so a build today usually has no
-test run: that is recorded plainly (``test_run_id`` is null,
-``proven`` is false) and the result carries a plain-words note that
-the add-on is unproven. An unproven add-on still builds — this is a
-warning, not a refusal. An add-on is never claimed proven without a
-run behind it.
+The Blender test window is the test harness: a build is proven when
+a passed run from it tested the same add-on file, and the caller
+passes that run's id in as ``test_run_id``. A build with no such run
+is recorded plainly (``test_run_id`` is null, ``proven`` is false)
+and the result carries a plain-words note that the add-on is
+unproven. An unproven add-on still builds — this is a warning, not
+a refusal. An add-on is never claimed proven without a run behind
+it.
 
 Every function here returns a plain result and never raises on a bad
 project: a missing entry point, an unwritable folder, a secret in the
@@ -380,9 +382,9 @@ def _build_blender_addon(project, out_dir, test_run_id, legacy,
 
     if test_run_id is None:
         warnings.append(
-            "No test run proved this add-on, so it is unproven. The "
-            "test harness is a later phase; test this add-on by hand "
-            "before trusting it."
+            "No test run proved this add-on, so it is unproven. Run "
+            "the Blender test from the Blender test window, or test "
+            "this add-on by hand before trusting it."
         )
     return zip_path, warnings, None
 

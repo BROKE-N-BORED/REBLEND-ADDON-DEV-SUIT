@@ -18,14 +18,25 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from devsuite.ui.chat_window import ChatWindow
 
 
+def _app_icon() -> QIcon:
+    """The suite's icon, from the copy that ships in the package
+    (``devsuite/assets/icon.png``). An empty icon when the file
+    is somehow missing: the suite runs either way."""
+    path = Path(__file__).parent / "assets" / "icon.png"
+    return QIcon(str(path)) if path.is_file() else QIcon()
+
+
 def main() -> int:
     app = QApplication(sys.argv)
+    app.setWindowIcon(_app_icon())
     window = ChatWindow()
     window.show()
     if not os.environ.get("DEVSUITE_NO_UPDATE_CHECK"):

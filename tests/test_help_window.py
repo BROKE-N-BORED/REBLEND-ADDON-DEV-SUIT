@@ -117,12 +117,30 @@ class HelpWindowTest(unittest.TestCase):
         )
 
     def test_search_filters_the_list(self):
+        # Search matches titles, summaries, and bodies: "palette"
+        # is named by four entries (the Updates entry points at
+        # the palette too), and all four show.
         QTest.keyClicks(self.window._search_input, "palette")
         QTest.qWait(50)
         self.assertEqual(
-            self.window.visible_titles(), ["The command palette"]
+            self.window.visible_titles(),
+            [
+                "The chat window", "Undo", "The command palette",
+                "Updates",
+            ],
         )
         self.assertFalse(self.window._no_match_label.isVisible())
+
+    def test_search_matches_words_only_in_a_body(self):
+        # "wheel" is in no title; the entries that explain wheel
+        # buttons still find it (the 2026-11-19 audit found the
+        # old title-only search read as broken).
+        QTest.keyClicks(self.window._search_input, "wheel")
+        QTest.qWait(50)
+        self.assertEqual(
+            self.window.visible_titles(),
+            ["The pack window", "The Reblend render window", "Where a project lives"],
+        )
 
     def test_search_with_no_match_says_so_plainly(self):
         QTest.keyClicks(self.window._search_input, "zzzqqq")

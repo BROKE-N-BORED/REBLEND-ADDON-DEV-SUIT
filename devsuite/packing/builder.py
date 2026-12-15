@@ -1,8 +1,8 @@
 """Build a Reblend pack: project -> .rblpack zip (Phase 4, pulled forward).
 
 This is the Reblend emitter — the Reblend half of dossier §12 Phase 4,
-built early because it is independently verifiable while Phase 3 waits
-on the Reblend loader. It turns a project into a pack (DOSSIER.md §5.1)
+built early because it was independently verifiable while Phase 3
+waited on the Reblend loader. It turns a project into a pack (DOSSIER.md §5.1)
 and the build record beside it (§9.4).
 
 The pack tree is gathered from the project's §5.4 layout and mapped
@@ -40,8 +40,8 @@ in code, ever.
 The zip is written as ``<project-id>-<version>.rblpack`` and the
 ``build.json`` beside it records the project id, the project version,
 the target (``reblend``), the test run id, and the date — so a pack
-always traces back to the run that proved it (§9.4). The test harness
-is a later phase, so a build today usually has no test run: that is
+always traces back to the run that proved it (§9.4). There is no
+exact-fingerprint Reblend run, a build has no test run: that is
 recorded plainly (``test_run_id`` is null, ``proven`` is false) and
 the result carries a plain-words note that the pack is unproven. An
 unproven pack still builds — this is a warning, not a refusal. A pack
@@ -170,9 +170,8 @@ def _build_pack(project, out_dir, test_run_id, contributions, warnings):
 
     if test_run_id is None:
         warnings.append(
-            "No test run proved this pack, so it is unproven. The test "
-            "harness is a later phase; test this pack by hand before "
-            "trusting it."
+            "No test run proved this pack, so it is unproven. Run "
+            "all from the Test runs window before trusting it."
         )
     return pack_path, warnings, None
 

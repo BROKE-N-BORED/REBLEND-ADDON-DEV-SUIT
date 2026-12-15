@@ -22,8 +22,9 @@ The install, in order:
    removed from the menu even after the release tree is deleted).
    The Exec lines bake the app dir in at install (DOSSIER.md
    U4 — the ``%k`` pattern is not used for the app launcher).
-   No Icon line yet: the icon is designed with Joshua (Phase 6),
-   and the installer invents no placeholder art.
+   The suite's icon (``devsuite/assets/icon.png``) is copied
+   into the install folder at this step, and both entries point
+   at the copy, so the menu shows the suite's own mark.
 5. Verify before reporting success. The package check is fatal:
    the installed distribution and PySide6 must be present, and
    the ``devsuite`` and ``installer`` packages must import (the
@@ -68,7 +69,7 @@ DESKTOP_FILENAME = "reblend-addon-dev-suite.desktop"
 #: The Uninstall menu entry: its file name, its display name, and
 #: the console script it runs (pyproject.toml [project.scripts]).
 #: Same shape as the app entry — absolute Exec path baked in at
-#: install, no Icon line yet.
+#: install, and the same icon.
 UNINSTALL_DESKTOP_FILENAME = "reblend-addon-dev-suite-uninstall.desktop"
 UNINSTALL_APP_NAME = f"Uninstall {APP_NAME}"
 UNINSTALL_CONSOLE_SCRIPT = "devsuite-uninstall"
@@ -76,6 +77,13 @@ UNINSTALL_CONSOLE_SCRIPT = "devsuite-uninstall"
 #: The console script the install creates (pyproject.toml
 #: [project.scripts]).
 CONSOLE_SCRIPT = "devsuite"
+
+#: The suite's icon: the master ships in the package at
+#: ``devsuite/assets/icon.png``; the install copies it into the
+#: install folder under this name, and both menu entries point
+#: at the copy (an absolute path, like the Exec lines).
+ICON_FILENAME = "icon.png"
+ICON_SOURCE = Path("devsuite") / "assets" / "icon.png"
 
 #: How long each step may take before it is a failure. Pip gets
 #: the longest: the PySide6 download on a slow connection.
@@ -102,42 +110,47 @@ def default_applications_dir() -> Path:
     return Path.home() / ".local" / "share" / "applications"
 
 
-def build_desktop_entry(install_dir) -> str:
+def build_desktop_entry(install_dir, icon_path=None) -> str:
     """The menu launcher's text for an install in ``install_dir``.
 
     The Exec line is the venv's console script, as an absolute
     path baked in at install (DOSSIER.md U4). It carries no ``%k``
     and no nested quotes — GLib rejects nested escaped quotes in
-    Exec lines (AGENTS.md). No Icon line: the icon is designed
-    with Joshua (Phase 6), and the installer invents no
-    placeholder art.
+    Exec lines (AGENTS.md). When ``icon_path`` is given, the
+    entry points at it with an Icon line (the install copies the
+    suite's icon into the install folder and passes its path);
+    without one, the entry carries no Icon line.
     """
     exe = Path(install_dir) / "venv" / "bin" / CONSOLE_SCRIPT
+    icon = f"Icon={icon_path}\n" if icon_path is not None else ""
     return (
         "[Desktop Entry]\n"
         "Type=Application\n"
         f"Name={APP_NAME}\n"
         "Comment=Build add-on packs for Reblend and Blender\n"
         f"Exec={exe}\n"
+        f"{icon}"
         "Terminal=false\n"
         "Categories=Development;\n"
         "StartupNotify=true\n"
     )
 
 
-def build_uninstall_desktop_entry(install_dir) -> str:
+def build_uninstall_desktop_entry(install_dir, icon_path=None) -> str:
     """The Uninstall menu launcher's text for an install in
     ``install_dir``. Mirrors ``build_desktop_entry``: the Exec
     line is the venv's ``devsuite-uninstall`` console script, as
     an absolute path baked in at install (DOSSIER.md U4), no
-    ``%k``, no nested quotes, no Icon line yet."""
+    ``%k``, no nested quotes, and the same icon when given."""
     exe = Path(install_dir) / "venv" / "bin" / UNINSTALL_CONSOLE_SCRIPT
+    icon = f"Icon={icon_path}\n" if icon_path is not None else ""
     return (
         "[Desktop Entry]\n"
         "Type=Application\n"
         f"Name={UNINSTALL_APP_NAME}\n"
         "Comment=Remove Reblend Add-on Dev Suite from this computer\n"
         f"Exec={exe}\n"
+        f"{icon}"
         "Terminal=false\n"
         "Categories=Development;\n"
         "StartupNotify=true\n"
@@ -360,11 +373,23 @@ def _install(source_dir, install_dir, applications_dir, tmpdir,
 
     # 4. The menu launchers (the app entry and the Uninstall entry).
     say("Adding the menu entries...")
+    # The icon rides along: copy the master's shipped copy into
+    # the install folder, and both entries point at it. A tree
+    # without the icon (or a copy that fails) still installs —
+    # the entries just carry no Icon line.
+    icon_path = None
+    icon_source = source / ICON_SOURCE
+    if icon_source.is_file():
+        try:
+            shutil.copyfile(icon_source, target / ICON_FILENAME)
+            icon_path = target / ICON_FILENAME
+        except OSError:
+            icon_path = None
     launchers = [
-        (DESKTOP_FILENAME, build_desktop_entry(target)),
+        (DESKTOP_FILENAME, build_desktop_entry(target, icon_path)),
         (
             UNINSTALL_DESKTOP_FILENAME,
-            build_uninstall_desktop_entry(target),
+            build_uninstall_desktop_entry(target, icon_path),
         ),
     ]
     try:

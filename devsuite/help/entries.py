@@ -5,11 +5,9 @@ written in short plain sentences. The three journeys from §3 are
 the first three entries, in the dossier's order, and the rest
 cover the windows that exist today and the loop that drives them.
 
-The text says what exists. Windows that are not built yet (the
-Reblend render window, the Reblend test window) are named only
-where the dossier's build sequence says they are coming, in one
-line each: they wait on the Reblend pack loader. Nothing here
-describes a feature Joshua cannot use today.
+The text says what exists, including the live Reblend render and
+Test runs windows. Nothing here describes a feature Joshua cannot
+use today.
 
 Two house rules, enforced by the tests: no em-dash in any title,
 summary, or body (visible UI text carries none), and no bare "&"
@@ -39,9 +37,9 @@ ENTRIES = [
             "shows the manifest as it will be written, and the "
             "pre-pack report. Tap Build Reblend pack, then Install "
             "in Reblend.",
-            "Seeing the add-on run inside the suite, and running "
-            "its Reblend checks here, waits on the Reblend pack "
-            "loader, which is still being built.",
+            "Open the Reblend render window to see it run in a "
+            "playground copy, then Run all in Test runs to prove "
+            "the exact pack before installing it.",
         ]),
     },
     {
@@ -104,9 +102,9 @@ ENTRIES = [
             "The status line at the bottom says what is happening "
             "right now, and how long it has taken. Long work can "
             "be cancelled.",
-            "The Window menu opens the other windows: Pack, "
-            "Library, Blender test, and the command palette. The "
-            "File menu opens and makes projects.",
+            "The Window menu opens Pack, Library, Blender test, "
+            "Reblend render, Test runs, and the command palette. "
+            "The File menu opens and makes projects.",
         ]),
     },
     {
@@ -193,8 +191,8 @@ ENTRIES = [
             "builds the pack and says so plainly, so you know to "
             "test it by hand before trusting it.",
             "Blender add-ons are proven in the Blender test "
-            "window. Reblend packs are proven when the Reblend "
-            "test window exists, which waits on the pack loader.",
+            "window. Reblend packs are proven in Test runs, and "
+            "only for the exact pack contents that were tested.",
             "The pack window and the library both show the last "
             "test result for a pack, or say plainly that it has "
             "not been tested yet.",
@@ -249,6 +247,52 @@ ENTRIES = [
             "window stops the run too.",
             "To try the add-on by hand, install it from the pack "
             "window and open Blender.",
+        ]),
+    },
+    {
+        "title": "The Reblend render window",
+        "summary": (
+            "The real Reblend window in a playground copy, with the "
+            "current add-on loaded through its pack loader."
+        ),
+        "body": "\n\n".join([
+            "Choose a test scene yourself, then tap Load scene and "
+            "add-on. The tavern, empty, single-object, heavy, and "
+            "valid project scenes are there. Nothing is chosen for you.",
+            "The viewport, inspector, timeline, Packs menu, and "
+            "material wheel are Reblend itself. Your real packs, "
+            "settings, and scene files are never touched.",
+            "Reload add-on rebuilds current source without moving "
+            "the scene, camera, selection, or frame. A broken edit "
+            "keeps the last working add-on loaded.",
+            "Show before and Show after use saved scene states from "
+            "the same camera. Reset scene restores the copy. Capture "
+            "PNG saves the real viewport in the project renders folder.",
+            "If Reblend cannot be found, Choose Reblend folder is "
+            "the click-only recovery. No terminal is needed.",
+        ]),
+    },
+    {
+        "title": "The Test runs window",
+        "summary": (
+            "Run the standard Reblend checks, save the proof, and "
+            "compare this run with the last one."
+        ),
+        "body": "\n\n".join([
+            "Run all builds the exact current pack and tests it in "
+            "a scratch Reblend store: load, registration, empty "
+            "scene, tavern, undo, uninstall, pack scan, and this PC "
+            "performance with no invented threshold.",
+            "A missing optional pack icon is a warning. A control "
+            "that changes nothing does not fake an undo pass. "
+            "Cancel works between checks because one pack call or "
+            "paint cannot be interrupted safely.",
+            "Every run saves its checklist, log, captures, Reblend "
+            "version, and exact pack fingerprint. Changed source "
+            "does not inherit an older pass.",
+            "Pick a saved run to see its comparison and technical "
+            "detail. Ask chat to fix it carries a failure into chat "
+            "without sending it for you.",
         ]),
     },
     {
@@ -311,6 +355,33 @@ ENTRIES = [
             "test renders and run records, newest first.",
             "packs holds the built files: .rblpack files and "
             "Blender zips. The library window shows them as cards.",
+        ]),
+    },
+    {
+        "title": "Updates",
+        "summary": (
+            "The suite checks for a newer version on its own, and "
+            "only ever installs one when you say yes."
+        ),
+        "body": "\n\n".join([
+            "When the suite opens, it quietly checks whether a "
+            "newer version has been released. If you already have "
+            "the newest, nothing happens and nothing pops up.",
+            "If a newer version exists, a box asks whether to "
+            "update now. No is the preselected answer, and nothing "
+            "downloads until you tap Yes.",
+            "Before anything installs, the suite checks the "
+            "download against the checksum published with the "
+            "release. If the two do not match, the update stops "
+            "and nothing changes.",
+            "After an update installs, a second box asks whether "
+            "to restart now to finish it. Yes restarts the suite "
+            "on the spot. No leaves the update in place, and it "
+            "takes effect the next time you open the suite.",
+            "You can also check yourself at any time: Check for "
+            "updates in the Help menu, or from the command "
+            "palette. A manual check always tells you the result, "
+            "even when you are up to date.",
         ]),
     },
 ]

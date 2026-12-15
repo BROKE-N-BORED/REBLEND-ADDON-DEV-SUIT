@@ -10,4 +10,4 @@ Done when (from the PO8 spec):
 - The same seed reproduces the same material.
 - One undo step restores the previous material.
 
-This is the suite's first template and its proving ground: the smallest add-on that runs the whole loop — chat, wheel button, render, test, pack. The pick logic (`pick_material`, `pick_parameters` in `src/shared/pick.py`) is finished and tested on its own. Applying the pick to a real object waits on the Reblend loader's plugin API (Phase 1).
+This is the suite's first template and its proving ground: the smallest add-on that runs the whole loop — chat, wheel button, render, test, pack. The Reblend pack is real against shipped PKL v1: it declares and adds the bottom-row Surprise button, applies a built-in v0.2 style and layout, sets the style knobs, and stores the seed in the material params. PKL has no catalog call, so the pack carries the v0.2 catalog and never reaches into Reblend internals. The Blender twin remains an honest stub; its operator does not apply a Blender material yet.

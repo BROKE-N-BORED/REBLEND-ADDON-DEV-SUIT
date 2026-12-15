@@ -122,7 +122,7 @@ class InstallerLogicTest(unittest.TestCase):
     def test_desktop_entry_bakes_the_app_dir_in(self):
         """The app launcher's Exec is the venv console script as
         one absolute path (DOSSIER.md U4): no %k, no nested quotes,
-        Terminal=false, and no Icon line until the icon exists."""
+        Terminal=false, and no Icon line when no icon is passed."""
         text = build_desktop_entry(self.install_dir)
         self.assertIn(f"Name={APP_NAME}", text)
         self.assertIn("Terminal=false", text)
@@ -142,11 +142,21 @@ class InstallerLogicTest(unittest.TestCase):
         )
         self.assertTrue(Path(parts[0]).is_absolute())
 
+    def test_desktop_entries_carry_the_icon_when_given(self):
+        """With an icon path (the install copies the suite's icon
+        into the install folder and passes its path), both entries
+        point at it with an Icon line."""
+        icon = self.install_dir / "icon.png"
+        for build in (build_desktop_entry,
+                      build_uninstall_desktop_entry):
+            text = build(self.install_dir, icon)
+            self.assertIn(f"Icon={icon}", text)
+
     def test_uninstall_desktop_entry_bakes_the_app_dir_in(self):
         """The Uninstall launcher mirrors the app launcher (U4):
         its Exec is the venv's `devsuite-uninstall` console
         script as one absolute path — no %k, no nested quotes,
-        Terminal=false, and no Icon line until the icon exists."""
+        Terminal=false, and no Icon line when no icon is passed."""
         text = build_uninstall_desktop_entry(self.install_dir)
         self.assertIn(f"Name={UNINSTALL_APP_NAME}", text)
         self.assertEqual(

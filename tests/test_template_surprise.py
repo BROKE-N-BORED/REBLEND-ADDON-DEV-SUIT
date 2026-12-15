@@ -8,17 +8,18 @@ pick logic at ``src/shared/pick.py``. It carries no manifest.json —
 the manifest writer builds the manifest from the project (§5.1), and
 the §5.1 example manifest is covered by the validator's own tests.
 
-The template's ``randomize`` function itself waits on the Reblend
-loader's plugin API (Phase 1), so it is not tested here beyond
-existing; the pure pick logic is tested in full.
+Phase 3 tests the shipped-PKL shape with a small fake API here;
+the gated real-PKL drive proves the actual loader and undo.
 """
 
 import importlib.util
 import sys
+import tempfile
+import types
 import unittest
 from pathlib import Path
 
-from devsuite.templates import template_dir
+from devsuite.templates import create_project_from_template, template_dir
 
 TEMPLATE = template_dir("surprise")
 
@@ -88,12 +89,64 @@ class TestTemplateAddon(unittest.TestCase):
         self.assertTrue(callable(self.addon.register))
         self.assertTrue(callable(self.addon.unregister))
 
+    def fake_api(self, objects=None, selected="obj", missing_style=False):
+        api = types.SimpleNamespace(status=[], errors=[], buttons={}, material={"style": "old", "params": {}})
+        api.wheel = types.SimpleNamespace(add_bottom_button=lambda label, callback: api.buttons.__setitem__(label, callback))
+        api.scene = types.SimpleNamespace(
+            objects=lambda: list(objects if objects is not None else [{"id": "obj"}]),
+            selected_id=lambda: selected,
+            material_of=lambda _id: api.material,
+            set_material=lambda _id, material: setattr(api, "material", material),
+        )
+        def apply_style(_id, style, layout):
+            if missing_style:
+                raise ValueError("unknown style")
+            api.material = {"style": style, "layout": layout, "params": {}}
+        def set_knob(_id, name, value):
+            if name == "strength":
+                raise KeyError(name)
+            api.material["params"][name] = value
+        api.materials = types.SimpleNamespace(apply_style=apply_style, set_knob=set_knob)
+        api.ui = types.SimpleNamespace(show_status=api.status.append, show_error=api.errors.append)
+        return api
+
     def test_register_and_unregister_round_trip(self):
-        api = object()  # The real API object arrives with the loader.
+        api = self.fake_api()
         self.addon.register(api)
         self.assertIs(self.addon._api, api)
+        self.assertIn("Surprise", api.buttons)
         self.addon.unregister(api)
         self.assertIsNone(self.addon._api)
+
+    def test_fresh_project_declares_exact_bottom_row_button(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project, error = create_project_from_template("surprise", Path(tmp)/"s", name="Surprise", targets=["reblend"])
+            self.assertIsNone(error)
+            self.assertEqual(project.contributions, {"wheel": [{"page": "style", "slot": "bottom-row", "label": "Surprise", "action": "surprise.randomize"}]})
+
+    def test_seeded_randomize_stores_seed_and_skips_missing_knob(self):
+        api = self.fake_api()
+        result = self.addon.randomize(api, seed=42)
+        self.assertEqual(result["seed"], 42)
+        self.assertEqual(api.material["params"]["surprise_seed"], 42.0)
+        self.assertEqual(api.material["style"], result["style"])
+
+    def test_empty_no_selection_and_missing_style_are_plain(self):
+        empty = self.fake_api(objects=[])
+        self.assertIsNone(self.addon.randomize(empty, seed=1))
+        self.assertIn("needs an object", empty.status[0])
+        none = self.fake_api(selected=None)
+        self.assertIsNone(self.addon.randomize(none, seed=1))
+        self.assertIn("Select an object", none.status[0])
+        missing = self.fake_api(missing_style=True)
+        self.assertIsNone(self.addon.randomize(missing, seed=1))
+        self.assertIn("could not apply", missing.errors[0])
+
+    def test_ten_seeds_give_at_least_eight_materials(self):
+        picks = [self.addon.pick.pick_reblend_material(seed) for seed in range(10)]
+        self.assertGreaterEqual(len({(p["style"], p["layout"]) for p in picks}), 8)
+        self.assertEqual(self.addon.pick.pick_reblend_material(42), self.addon.pick.pick_reblend_material(42))
+        self.assertEqual(sum(len(f["styles"]) for f in self.addon.pick.REBLEND_CATALOG["families"]), 20)
 
     def test_entry_point_imports_the_shared_pick(self):
         self.assertTrue(callable(self.addon.pick.pick_material))

@@ -23,6 +23,17 @@ from devsuite.projects.project import (
     create_project,
 )
 
+TEMPLATE_CONTRIBUTIONS = {
+    "surprise": {
+        "wheel": [{
+            "page": "style",
+            "slot": "bottom-row",
+            "label": "Surprise",
+            "action": "surprise.randomize",
+        }]
+    }
+}
+
 
 def template_dir(name: str) -> Path:
     """The folder holding the template called ``name``.
@@ -110,6 +121,10 @@ def create_project_from_template(
         description=description,
         version=version,
         author=author,
+        contributions=(
+            TEMPLATE_CONTRIBUTIONS.get(template, {})
+            if targets is None or "reblend" in targets else {}
+        ),
     )
     if error is not None:
         return None, error

@@ -263,7 +263,7 @@ class VersionTests(unittest.TestCase):
         self.assertFalse(is_newer("0.2.0", "banana"))
 
     def test_current_version_is_the_tree_version(self):
-        self.assertEqual(current_version(), "0.1.0")
+        self.assertEqual(current_version(), "0.2.0")
 
 
 class CheckTests(_ServerCase):
@@ -322,8 +322,9 @@ class CheckTests(_ServerCase):
         self.assertIn("checksum", result["reason"])
 
     def test_default_current_version_is_the_running_one(self):
+        # The running tree is 0.2.0 and the fake latest is 0.2.0.
         result = check_for_update(api_url=self.server.api_url)
-        self.assertEqual(result["state"], "newer")
+        self.assertEqual(result["state"], "current")
         self.assertEqual(result["latest"], "0.2.0")
 
 

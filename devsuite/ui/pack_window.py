@@ -23,13 +23,11 @@ the pre-pack report, and the build and install buttons:
 
 The pre-pack report runs first and reports in plain words: secrets
 check (over the files that ship, not the whole project), manifest
-check, contribution check, last test result. The test harness does
-not exist yet, so the last-test line always says plainly "no test
-run yet" — never faked — and an unproven build carries the
-emitter's warning, not a refusal. A pack is never built on a
-failing test run without Joshua saying so explicitly (§6.8); with
-no harness there is no failing run to ask about, and the unproven
-warning is what stands in for that question today.
+check, contribution check, last test result. Reblend proof is tied
+to the exact pack fingerprint, so changed source never inherits an
+older pass. A pack is never built on a failing exact test run
+without Joshua saying so explicitly (§6.8), and the question
+defaults to No.
 
 Contributions are edited here, wheel entries only in this item (the
 only contribution kind with a defined shape in v1 use). Other kinds
@@ -64,12 +62,14 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
+from devsuite.blender_drive.results import latest_result
 from devsuite.library.shelf import add_entry, default_shelf_path
 from devsuite.measure.measurements import record
 from devsuite.packing.blender import (
@@ -85,6 +85,12 @@ from devsuite.packing.installer import (
 from devsuite.packing.secrets_scan import scan_pack
 from devsuite.packing.writer import build_manifest
 from devsuite.projects.project import Project
+from devsuite.reblend_host.results import (
+    current_fingerprint,
+    format_run_date,
+    latest_result as latest_reblend_result,
+    pack_fingerprint,
+)
 from devsuite.ui.style import CHAT_STYLESHEET
 
 # Workers in flight, kept alive outside any window: a worker must
@@ -121,11 +127,13 @@ class _BuildWorker(QThread):
 
     done = Signal(int, str, object, object, object)
 
-    def __init__(self, token, target, project, parent=None):
+    def __init__(self, token, target, project, test_run_id=None,
+                 parent=None):
         super().__init__(parent)
         self._token = token
         self._target = target
         self._project = project
+        self._test_run_id = test_run_id
 
     def run(self):
         if self._target == "reblend":
@@ -133,11 +141,13 @@ class _BuildWorker(QThread):
                 self._project,
                 self._project.packs_dir,
                 contributions=self._project.contributions,
+                test_run_id=self._test_run_id,
             )
         else:
             path, warnings, error = build_blender_addon(
                 self._project,
                 self._project.packs_dir,
+                test_run_id=self._test_run_id,
             )
         self.done.emit(self._token, self._target, path, warnings, error)
 
@@ -219,10 +229,14 @@ class PackWindow(QWidget):
         self._build_preview(inner_layout)
         self._build_wheel_editor(inner_layout)
         self._build_report(inner_layout)
-        self._build_actions(inner_layout)
         inner_layout.addStretch(1)
         scroll.setWidget(inner)
         layout.addWidget(scroll, 1)
+        # Build and Install is pinned under the scroll area, not
+        # inside it: it used to sit below the fold at 1000x680, so
+        # the point of the window needed scrolling to reach (audit
+        # finding 6, 2026-11-19). Pinned, it is always on screen.
+        self._build_actions(layout)
         root.addWidget(self._content, 1)
 
     def _build_preview(self, layout):
@@ -461,16 +475,25 @@ class PackWindow(QWidget):
                 ]
         for value, explanation in rows:
             self._preview_text_lines.append(value)
+            # One row per field: the bold value and its plain-words
+            # explanation side by side, instead of stacked. Stacked,
+            # the card ran about twice as tall as its content and
+            # pushed Build and Install off the first screen (audit
+            # finding 6, 2026-11-19).
+            row_widget = QWidget()
+            row = QHBoxLayout(row_widget)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(8)
             value_label = QLabel(value)
-            value_label.setWordWrap(True)
             value_font = value_label.font()
             value_font.setBold(True)
             value_label.setFont(value_font)
-            self._preview_rows.addWidget(value_label)
+            row.addWidget(value_label)
             explain_label = QLabel(explanation)
             explain_label.setObjectName("MutedLabel")
             explain_label.setWordWrap(True)
-            self._preview_rows.addWidget(explain_label)
+            row.addWidget(explain_label, 1)
+            self._preview_rows.addWidget(row_widget)
         self._refresh_icon()
 
     def _refresh_icon(self):
@@ -578,13 +601,96 @@ class PackWindow(QWidget):
                 "button."
             )
 
-        lines.append(
-            "Last test result: no test run yet. The test harness is "
-            "a later phase, so nothing has proved this project yet."
-        )
+        if "blender" in project.targets:
+            lines.append(self._blender_test_line(project))
+        if "reblend" in project.targets:
+            lines.append(self._reblend_test_line(project))
 
         self._report_text = "\n".join(lines)
         self._report_label.setText(self._report_text)
+
+    def _blender_test_line(self, project):
+        """The report's Blender test line, in plain words.
+
+        The line names the newest run for this version's add-on
+        file when there is one. A run on an older build is reported
+        as exactly that, and no runs at all points at the Blender
+        test window, which is where a run comes from.
+        """
+        zip_name = f"{project.id}-{project.version}-blender.zip"
+        result = latest_result(project.root, zip_name)
+        if result is not None:
+            if result["status"] == "passed":
+                return (
+                    "Last test result: the Blender test passed on "
+                    f"{result['date']} (run {result['run_id']}), on "
+                    "this version's add-on."
+                )
+            return (
+                "Last test result: the Blender test on "
+                f"{result['date']} did not pass. {result['summary']}"
+            )
+        older = latest_result(project.root)
+        if older is not None:
+            return (
+                "Last test result: the last Blender test ran on "
+                f"{older['date']}, on an older build. This version's "
+                "add-on has not been tested yet."
+            )
+        return (
+            "Last test result: no Blender test run yet. Run one "
+            "from the Blender test window to prove this add-on."
+        )
+
+    def _reblend_test_line(self, project):
+        fingerprint = current_fingerprint(project)
+        result = latest_reblend_result(project.root, fingerprint) if fingerprint else None
+        if result is not None:
+            if result["status"] == "passed":
+                return (
+                    f"Reblend test result: passed on {format_run_date(result['date'])} "
+                    f"(run {result['run_id']}), on the exact current pack."
+                )
+            return (
+                f"Reblend test result: {result['status']} on "
+                f"{format_run_date(result['date'])}, on the exact current pack. "
+                f"{result['summary']}"
+            )
+        older = latest_reblend_result(project.root)
+        if older is not None:
+            return (
+                "Reblend test result: the source changed since the "
+                f"last run ({older['run_id']}), so the current pack is not proved."
+            )
+        return (
+            "Reblend test result: no Reblend test run yet. Run all "
+            "from the Test runs window to prove this pack."
+        )
+
+    def _reblend_proven_run_id(self, fingerprint=None):
+        if self._project is None:
+            return None
+        fingerprint = fingerprint or current_fingerprint(self._project)
+        result = latest_reblend_result(self._project.root, fingerprint) if fingerprint else None
+        if result is not None and result["status"] == "passed":
+            return result["run_id"]
+        return None
+
+    def _proven_run_id(self, zip_name):
+        """The id of the run that proved the add-on file
+        ``zip_name``, or None when no run proved it.
+
+        A build is proven only when the newest Blender test run for
+        that exact add-on file passed. A failed run, a run on an
+        older build, or no run at all all leave it unproven.
+        """
+        project = self._project
+        if project is None:
+            return None
+        result = latest_result(project.root, zip_name)
+        if result is not None and result["status"] == "passed":
+            return result["run_id"]
+        return None
 
     def _refresh_buttons(self):
         """Which buttons are on: builds follow the project's
@@ -648,7 +754,7 @@ class PackWindow(QWidget):
             )
             return
         wheel = list(project.contributions.get("wheel", []))
-        wheel.append({"label": label, "action": action})
+        wheel.append({"page": "style", "slot": "bottom-row", "label": label, "action": action})
         project.contributions = dict(project.contributions, wheel=wheel)
         error = project.save()
         if error is not None:
@@ -740,6 +846,21 @@ class PackWindow(QWidget):
         project = self._project
         if project is None or self._building:
             return
+        reblend_fingerprint = current_fingerprint(project) if target == "reblend" else None
+        if target == "reblend" and reblend_fingerprint:
+            exact = latest_reblend_result(project.root, reblend_fingerprint)
+            if exact is not None and exact["status"] == "failed":
+                answer = QMessageBox.question(
+                    self,
+                    "Reblend tests are red",
+                    "The exact current pack failed its Reblend tests. "
+                    f"{exact['summary']} Build it anyway?",
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No,
+                )
+                if answer != QMessageBox.Yes:
+                    self._status_label.setText("Build stopped because the exact current pack failed its Reblend tests.")
+                    return
         self._building = True
         self._build_token += 1
         token = self._build_token
@@ -750,7 +871,16 @@ class PackWindow(QWidget):
             "Building the Blender add-on..."
         )
         self._refresh_buttons()
-        worker = _BuildWorker(token, target, project)
+        test_run_id = None
+        if target == "blender":
+            test_run_id = self._proven_run_id(
+                f"{project.id}-{project.version}-blender.zip"
+            )
+        elif target == "reblend":
+            test_run_id = self._reblend_proven_run_id(reblend_fingerprint)
+        worker = _BuildWorker(
+            token, target, project, test_run_id=test_run_id
+        )
         worker.done.connect(self._on_build_done)
         _track(worker)
         self._worker = worker
@@ -802,6 +932,10 @@ class PackWindow(QWidget):
         it as a warning.
         """
         project = self._project
+        if target == "blender":
+            test_run_id = self._proven_run_id(path.name)
+        else:
+            test_run_id = self._reblend_proven_run_id(pack_fingerprint(path))
         entry = {
             "pack_path": str(path),
             "project_id": project.id,
@@ -810,7 +944,7 @@ class PackWindow(QWidget):
             "version": project.version,
             "target": target,
             "built": date.today().isoformat(),
-            "test_run_id": None,
+            "test_run_id": test_run_id,
             "description": project.description,
         }
         return add_entry(self._shelf_path, entry)
@@ -864,6 +998,7 @@ class PackWindow(QWidget):
                 self,
                 "Where should the pack go?" if target == "reblend"
                 else "Where should the add-on go?",
+                str(Path.home()),
             )
             if not folder:
                 self._status_label.setText(

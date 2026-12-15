@@ -304,5 +304,137 @@ class ChatWindowTest(unittest.TestCase):
         self.assertFalse(self.window._plan_card.isVisible())
 
 
+class ListingClient(FakeClient):
+    """A FakeClient that also answers list_models, so the footer's
+    model check has something real to report."""
+
+    def __init__(self, models=None, list_error=None, **kwargs):
+        super().__init__(**kwargs)
+        self._models = models
+        self._list_error = list_error
+
+    def list_models(self, timeout=None):
+        return self._models, self._list_error
+
+
+class FooterStateTests(unittest.TestCase):
+    """The footer names the driver model; it may only add a state
+    a real check proved (audit finding 4, 2026-11-19: it said
+    "ready" while Ollama was down)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._app = QApplication.instance() or QApplication([])
+
+    def _footer_after_show(self, client):
+        window = ChatWindow(client=client)
+        window.show()
+        try:
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                QTest.qWait(50)
+                if window._model_state != "unknown":
+                    break
+            return window, window._footer_label.text()
+        finally:
+            window.close()
+
+    def test_footer_ready_only_when_the_model_is_really_there(self):
+        _window, text = self._footer_after_show(
+            ListingClient(models=["qwen3.5:4b", "qwen3-vl:2b-instruct"])
+        )
+        self.assertEqual(text, "Model qwen3.5:4b - ready")
+
+    def test_footer_says_ollama_down_when_it_does_not_answer(self):
+        _window, text = self._footer_after_show(
+            ListingClient(
+                models=None,
+                list_error="Ollama is not running on this computer. "
+                "Start Ollama and try again.",
+            )
+        )
+        self.assertEqual(
+            text, "Model qwen3.5:4b - Ollama is not running"
+        )
+
+    def test_footer_says_missing_when_the_model_is_not_pulled(self):
+        _window, text = self._footer_after_show(
+            ListingClient(models=["qwen3-vl:2b-instruct"])
+        )
+        self.assertEqual(
+            text, "Model qwen3.5:4b - not on this computer yet"
+        )
+
+    def test_footer_makes_no_claim_for_a_client_it_cannot_check(self):
+        window = ChatWindow(client=FakeClient())
+        window.show()
+        try:
+            QTest.qWait(300)
+            self.assertEqual(
+                window._footer_label.text(), "Model qwen3.5:4b"
+            )
+        finally:
+            window.close()
+
+
+class NewProjectNameTests(unittest.TestCase):
+    """OK on an empty project name explains itself in the chat;
+    Cancel stays silent (audit finding 9, 2026-11-19)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._app = QApplication.instance() or QApplication([])
+
+    def _run_new_project(self, answer):
+        import devsuite.ui.chat_window as chat_window_module
+
+        class FakeDialog:
+            @staticmethod
+            def getText(*args, **kwargs):
+                return answer
+
+            @staticmethod
+            def getItem(*args, **kwargs):
+                return "reblend", True
+
+        original = chat_window_module.QInputDialog
+        chat_window_module.QInputDialog = FakeDialog
+        try:
+            window = ChatWindow(client=FakeClient())
+            window.show()
+            try:
+                window._on_new_project()
+                return window
+            except Exception:
+                window.close()
+                raise
+        finally:
+            chat_window_module.QInputDialog = original
+
+    def test_empty_name_says_so_instead_of_silence(self):
+        window = self._run_new_project(("   ", True))
+        try:
+            texts = [text for _role, text in window._message_texts]
+            self.assertIn(
+                "A project needs a name, so nothing was created.",
+                texts,
+            )
+            self.assertIsNone(window._project)
+        finally:
+            window.close()
+
+    def test_cancel_stays_silent(self):
+        window = self._run_new_project(("", False))
+        try:
+            texts = [text for _role, text in window._message_texts]
+            self.assertFalse(
+                any("needs a name" in text for text in texts),
+                "Cancel must not add the empty-name message",
+            )
+            self.assertIsNone(window._project)
+        finally:
+            window.close()
+
+
 if __name__ == "__main__":
     unittest.main()

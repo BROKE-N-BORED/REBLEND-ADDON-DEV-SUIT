@@ -46,13 +46,15 @@ FONT_DIR = "/usr/share/fonts/truetype/liberation"
 
 
 class DossierPDF(FPDF):
+    dossier_version = "unknown"
+
     def footer(self):
         if self.page_no() == 1:
             return
         self.set_y(-15)
         self.set_font("LibSans", "", 8)
         self.set_text_color(*GREY)
-        self.cell(0, 10, f"Reblend Add-on Dev Suite  |  Dossier v0.8  |  Page {self.page_no()}",
+        self.cell(0, 10, f"Reblend Add-on Dev Suite  |  Dossier {self.dossier_version}  |  Page {self.page_no()}",
                  align="C")
 
 
@@ -131,8 +133,17 @@ def main():
     with open(SRC, encoding="utf-8") as f:
         lines = f.read().splitlines()
     blocks = parse_blocks(lines)
+    version_match = next(
+        (m for line in lines
+         if (m := re.match(r"^\*\*Version:\*\* Dossier (v\d+(?:\.\d+)+)\b", line))),
+        None,
+    )
+    if version_match is None:
+        raise ValueError("DOSSIER.md has no readable **Version:** Dossier vX.Y line")
+    dossier_version = version_match.group(1)
 
     pdf = DossierPDF(orientation="P", unit="mm", format="A4")
+    pdf.dossier_version = dossier_version
     pdf.add_font("LibSans", "", f"{FONT_DIR}/LiberationSans-Regular.ttf")
     pdf.add_font("LibSans", "B", f"{FONT_DIR}/LiberationSans-Bold.ttf")
     pdf.add_font("LibSans", "I", f"{FONT_DIR}/LiberationSans-Italic.ttf")
@@ -141,7 +152,7 @@ def main():
     pdf.add_font("LibMono", "B", f"{FONT_DIR}/LiberationMono-Bold.ttf")
     pdf.set_auto_page_break(auto=True, margin=20)
     pdf.set_margins(20, 18, 20)
-    pdf.set_title("Reblend Add-on Dev Suite — Project Dossier v0.8")
+    pdf.set_title(f"Reblend Add-on Dev Suite — Project Dossier {dossier_version}")
     pdf.set_author("Arlo, for Joshua Lofland")
     pdf.set_subject("Full-stack project dossier, on paper first")
     pdf.add_page()

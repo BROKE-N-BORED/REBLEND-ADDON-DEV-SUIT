@@ -130,6 +130,47 @@ class PackWindowTest(unittest.TestCase):
         self.assertTrue(built, f"the build never finished: {self._status()}")
         return self.project.packs_dir / built_name
 
+    def _plant_blender_run(self, stamp, status, summary):
+        """Write a Blender test run record into the project's
+        renders folder, in the runner's real shape (§9.4), for this
+        version's add-on file. Returns the run id (the folder
+        name)."""
+        zip_name = (
+            f"{self.project.id}-{self.project.version}-blender.zip"
+        )
+        folder = (
+            self.project.root / "renders" / f"blender-test-{stamp}"
+        )
+        folder.mkdir(parents=True)
+        record = {
+            "status": status,
+            "summary": summary,
+            "checks": [],
+            "renders": [],
+            "log": "",
+            "elapsed_seconds": 1.0,
+            "addon_zip": str(self.project.packs_dir / zip_name),
+            "blender_exe": "fake",
+            "date": "2026-11-19",
+        }
+        (folder / "result.json").write_text(
+            json.dumps(record, indent=2) + "\n", encoding="utf-8"
+        )
+        return folder.name
+
+    def _shelf_entry(self, built_name):
+        """The shelf entry for a built file, read from the shelf
+        file the window records into."""
+        entries = json.loads(
+            (Path(self._tmp.name) / "shelf.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        for entry in entries:
+            if entry["pack_path"].endswith(built_name):
+                return entry
+        return None
+
     # -- the window itself ----------------------------------------
 
     def test_window_opens_with_project_and_shows_manifest(self):
@@ -165,7 +206,16 @@ class PackWindowTest(unittest.TestCase):
         self.assertIn("Reblend manifest: valid.", report)
         self.assertIn("Blender manifest: valid.", report)
         self.assertIn("Contributions: nothing declared yet", report)
-        self.assertIn("Last test result: no test run yet", report)
+        self.assertIn(
+            "Last test result: no Blender test run yet. Run one from "
+            "the Blender test window to prove this add-on.",
+            report,
+        )
+        self.assertIn(
+            "Reblend test result: no Reblend test run yet. Run all "
+            "from the Test runs window to prove this pack.",
+            report,
+        )
 
     def test_install_buttons_disabled_before_a_build(self):
         self.assertFalse(self.window._install_reblend_button.isEnabled())
@@ -281,6 +331,105 @@ class PackWindowTest(unittest.TestCase):
         finally:
             window.close()
 
+    # -- test results ---------------------------------------------
+
+    def test_passed_blender_run_proves_the_build(self):
+        run_id = self._plant_blender_run(
+            "2026-11-19-120000", "passed",
+            "All 5 checks passed in Blender.",
+        )
+        self.window._refresh()
+        QTest.qWait(50)
+        # The report names the run that proved this version's add-on.
+        self.assertIn(
+            "Last test result: the Blender test passed on "
+            f"2026-11-19 (run {run_id}), on this version's add-on.",
+            self.window._report_text,
+        )
+        self._build_and_wait(
+            self.window._build_blender_button,
+            "surprise-1.0.0-blender.zip",
+        )
+        # A proven build carries no unproven warning...
+        self.assertNotIn("unproven", self._status())
+        # ...its build record names the run...
+        build_record = json.loads(
+            (self.project.packs_dir / "build.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertTrue(build_record["proven"])
+        self.assertEqual(build_record["test_run_id"], run_id)
+        # ...and so does its shelf entry.
+        entry = self._shelf_entry("surprise-1.0.0-blender.zip")
+        self.assertIsNotNone(entry)
+        self.assertEqual(entry["test_run_id"], run_id)
+
+    def test_failed_blender_run_leaves_the_build_unproven(self):
+        self._plant_blender_run(
+            "2026-11-19-120000", "failed",
+            "1 of 5 checks failed in Blender: loads clean.",
+        )
+        self.window._refresh()
+        QTest.qWait(50)
+        self.assertIn(
+            "Last test result: the Blender test on 2026-11-19 did "
+            "not pass. 1 of 5 checks failed in Blender: loads clean.",
+            self.window._report_text,
+        )
+        self._build_and_wait(
+            self.window._build_blender_button,
+            "surprise-1.0.0-blender.zip",
+        )
+        self.assertIn("unproven", self._status())
+        build_record = json.loads(
+            (self.project.packs_dir / "build.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        self.assertFalse(build_record["proven"])
+        self.assertIsNone(build_record["test_run_id"])
+        entry = self._shelf_entry("surprise-1.0.0-blender.zip")
+        self.assertIsNotNone(entry)
+        self.assertIsNone(entry["test_run_id"])
+
+    def test_older_builds_run_does_not_prove_this_version(self):
+        # A passed run on an older version's add-on (a different
+        # zip name) is reported as an older build's run, and this
+        # version stays untested.
+        folder = (
+            self.project.root / "renders"
+            / "blender-test-2026-11-18-090000"
+        )
+        folder.mkdir(parents=True)
+        record = {
+            "status": "passed",
+            "summary": "All 5 checks passed in Blender.",
+            "checks": [],
+            "renders": [],
+            "log": "",
+            "elapsed_seconds": 1.0,
+            "addon_zip": str(
+                self.project.packs_dir / "surprise-0.9.0-blender.zip"
+            ),
+            "blender_exe": "fake",
+            "date": "2026-11-18",
+        }
+        (folder / "result.json").write_text(
+            json.dumps(record, indent=2) + "\n", encoding="utf-8"
+        )
+        self.window._refresh()
+        QTest.qWait(50)
+        self.assertIn(
+            "Last test result: the last Blender test ran on "
+            "2026-11-18, on an older build. This version's add-on "
+            "has not been tested yet.",
+            self.window._report_text,
+        )
+        self.assertIsNone(
+            self.window._proven_run_id("surprise-1.0.0-blender.zip")
+        )
+
     # -- wheel buttons --------------------------------------------
 
     def test_add_wheel_entry_saves_and_ships(self):
@@ -293,7 +442,7 @@ class PackWindowTest(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(
             loaded.contributions["wheel"],
-            [{"label": "Surprise", "action": "surprise.randomize"}],
+            [{"page": "style", "slot": "bottom-row", "label": "Surprise", "action": "surprise.randomize"}],
         )
         self.assertIn("1 wheel button(s)", self.window._report_text)
         # And it ships in the built pack's manifest.
@@ -305,7 +454,7 @@ class PackWindowTest(unittest.TestCase):
             manifest = json.loads(zf.read("manifest.json"))
         self.assertEqual(
             manifest["contributions"]["wheel"],
-            [{"label": "Surprise", "action": "surprise.randomize"}],
+            [{"page": "style", "slot": "bottom-row", "label": "Surprise", "action": "surprise.randomize"}],
         )
 
     def test_add_wheel_entry_needs_both_fields(self):
@@ -487,6 +636,63 @@ class PackWindowTest(unittest.TestCase):
             if chat._pack_window is not None:
                 chat._pack_window.close()
             chat.close()
+
+
+class FirstScreenTests(PackWindowTest):
+    """Audit findings 6 and 10 (2026-11-19): Build and Install is
+    on the first screen at the window's real size, and the install
+    folder picker opens at the home folder."""
+
+    def test_build_and_install_buttons_on_the_first_screen(self):
+        self.window.resize(1000, 680)
+        QTest.qWait(100)
+        for button in (
+            self.window._build_reblend_button,
+            self.window._build_blender_button,
+            self.window._install_reblend_button,
+            self.window._install_blender_button,
+        ):
+            self.assertTrue(button.isVisible(), button.text())
+            top_left = button.mapTo(
+                self.window, button.rect().topLeft()
+            )
+            bottom = top_left.y() + button.height()
+            self.assertLessEqual(
+                bottom,
+                self.window.height(),
+                f"{button.text()} ends at {bottom}, past the "
+                f"window's {self.window.height()}",
+            )
+
+    def test_install_picker_opens_at_home(self):
+        import devsuite.ui.pack_window as pack_window_module
+
+        built = self._build_and_wait(
+            self.window._build_reblend_button,
+            f"{self.project.id}-{self.project.version}.rblpack",
+        )
+        self.assertTrue(built.is_file())
+        install_dir = Path(self._tmp.name) / "installed"
+        install_dir.mkdir()
+        seen = {}
+
+        class FakeFileDialog:
+            @staticmethod
+            def getExistingDirectory(parent, title, start=""):
+                seen["start"] = start
+                return str(install_dir)
+
+        original = pack_window_module.QFileDialog
+        pack_window_module.QFileDialog = FakeFileDialog
+        try:
+            self.window._on_install_clicked("reblend")
+        finally:
+            pack_window_module.QFileDialog = original
+        self.assertEqual(seen.get("start"), str(Path.home()))
+        self.assertTrue(
+            (install_dir / built.name).is_file(),
+            "the install never landed in the picked folder",
+        )
 
 
 if __name__ == "__main__":

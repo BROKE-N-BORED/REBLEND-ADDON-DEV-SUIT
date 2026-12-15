@@ -104,12 +104,31 @@ class CommandPalette(QDialog):
         self._input.clear()
         self._filter("")
         parent_rect = parent.geometry()
-        width, height = 600, 400
+        width = 600
         x = parent_rect.x() + (parent_rect.width() - width) // 2
         y = parent_rect.y() + max(40, parent_rect.height() // 6)
-        self.setGeometry(x, y, width, height)
+        self.setGeometry(x, y, width, self.height())
         self.show()
         self._input.setFocus()
+
+    def _fit_height(self):
+        """Size the palette to what it is showing: the list is as
+        tall as its visible rows, so a filter with two matches is
+        a small box, not a tall empty one (the 2026-11-19 audit
+        found the fixed height left dead space). The dialog's
+        layout does the rest once the tree's height is set."""
+        rows = sum(
+            1
+            for row in range(self._tree.topLevelItemCount())
+            if not self._tree.topLevelItem(row).isHidden()
+        )
+        if rows:
+            row_height = self._tree.sizeHintForRow(0) or 26
+            self._tree.setFixedHeight(rows * row_height + 4)
+            self._tree.show()
+        else:
+            self._tree.hide()
+        self.adjustSize()
 
     # -- filtering and selection ----------------------------------
 
@@ -135,6 +154,7 @@ class CommandPalette(QDialog):
         else:
             self._tree.setCurrentItem(None)
             self._tree.clearSelection()
+        self._fit_height()
 
     def eventFilter(self, watched, event):
         if watched is self._input and event.type() == QEvent.KeyPress:

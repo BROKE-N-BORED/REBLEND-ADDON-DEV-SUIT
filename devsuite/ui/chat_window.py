@@ -93,6 +93,8 @@ from devsuite.ui.blender_test_window import BlenderTestWindow
 from devsuite.ui.help_window import HelpWindow
 from devsuite.ui.library_window import LibraryWindow
 from devsuite.ui.pack_window import PackWindow
+from devsuite.ui.reblend_render_window import ReblendRenderWindow
+from devsuite.ui.test_runs_window import TestRunsWindow
 from devsuite.ui.palette import CommandPalette
 from devsuite.ui.style import CHAT_STYLESHEET
 from devsuite.update import Updater
@@ -144,6 +146,32 @@ class _PlanWorker(QThread):
             self._request, self._project, client=self._client
         )
         self.done.emit(self._token, plan, error)
+
+
+class _ModelCheckWorker(QThread):
+    """Ask Ollama what is actually there, off the UI thread.
+
+    Emits ``done(token, models, error)``: ``models`` is the list
+    of model names Ollama reports, or None with a plain-words
+    ``error`` when Ollama does not answer. Both None means the
+    client cannot be checked at all (a test double), and the
+    window keeps whatever state it already had.
+    """
+
+    done = Signal(int, object, object)
+
+    def __init__(self, token, client, parent=None):
+        super().__init__(parent)
+        self._token = token
+        self._client = client
+
+    def run(self):
+        list_models = getattr(self._client, "list_models", None)
+        if list_models is None:
+            self.done.emit(self._token, None, None)
+            return
+        models, error = list_models(timeout=5)
+        self.done.emit(self._token, models, error)
 
 
 class _BuildWorker(QThread):
@@ -250,9 +278,20 @@ class ChatWindow(QWidget):
         self._update_check_token = 0
         self._update_apply_token = 0
         self._update_check_started = False
+        self._model_token = 0
+        self._model_check_started = False
+        # What the footer may honestly claim about the driver
+        # model: "unknown" until a check lands, then "ready",
+        # "down" (Ollama is not running), or "missing" (Ollama
+        # answered but the model is not there). The footer said
+        # "ready" unconditionally until the 2026-11-19 audit
+        # caught it claiming ready with Ollama down.
+        self._model_state = "unknown"
         self._pack_window: PackWindow | None = None
         self._library_window: LibraryWindow | None = None
         self._blender_test_window: BlenderTestWindow | None = None
+        self._reblend_render_window: ReblendRenderWindow | None = None
+        self._test_runs_window: TestRunsWindow | None = None
         self._help_window: HelpWindow | None = None
         self._palette: CommandPalette | None = None
         self._last_undone_id: str | None = None
@@ -327,6 +366,14 @@ class ChatWindow(QWidget):
         self._blender_test_window_action.triggered.connect(
             self._on_blender_test_window
         )
+        self._reblend_render_action = window_menu.addAction(
+            "Reblend render window"
+        )
+        self._reblend_render_action.triggered.connect(
+            self._on_reblend_render_window
+        )
+        self._test_runs_action = window_menu.addAction("Test runs window")
+        self._test_runs_action.triggered.connect(self._on_test_runs_window)
         window_menu.addSeparator()
         # The shortcut on the action is what opens the palette:
         # it shows Ctrl+K in the menu, so the menu teaches it, and
@@ -440,12 +487,51 @@ class ChatWindow(QWidget):
         root.addWidget(self._measurements_label)
 
     def _build_footer(self, root):
-        self._footer_label = QLabel(
-            f"Model {DEFAULT_DRIVER_MODEL} - ready"
-        )
+        self._footer_label = QLabel(self._idle_footer_text())
         self._footer_label.setObjectName("MutedLabel")
         self._footer_label.setContentsMargins(12, 4, 12, 8)
         root.addWidget(self._footer_label)
+
+    def _idle_footer_text(self):
+        """The footer's line when nothing is working: the driver
+        model's name, plus only the state a check has proved."""
+        if self._model_state == "ready":
+            return f"Model {DEFAULT_DRIVER_MODEL} - ready"
+        if self._model_state == "down":
+            return (
+                f"Model {DEFAULT_DRIVER_MODEL} - Ollama is not "
+                "running"
+            )
+        if self._model_state == "missing":
+            return (
+                f"Model {DEFAULT_DRIVER_MODEL} - not on this "
+                "computer yet"
+            )
+        return f"Model {DEFAULT_DRIVER_MODEL}"
+
+    def _check_model(self):
+        """Start a model check in a worker (see _ModelCheckWorker)."""
+        self._model_token += 1
+        worker = _ModelCheckWorker(self._model_token, self._client)
+        worker.done.connect(self._on_model_checked)
+        _track(worker)
+        self._model_worker = worker
+        worker.start()
+
+    def _on_model_checked(self, token, models, error):
+        if token != self._model_token:
+            return  # a newer check is in flight; ignore this one
+        self._model_worker = None
+        if models is None and error is None:
+            return  # this client cannot be checked; keep the state
+        if error is not None:
+            self._model_state = "down"
+        elif DEFAULT_DRIVER_MODEL in (models or []):
+            self._model_state = "ready"
+        else:
+            self._model_state = "missing"
+        if self._work_kind is None:
+            self._footer_label.setText(self._idle_footer_text())
 
     # -- measurements -------------------------------------------------
 
@@ -475,6 +561,9 @@ class ChatWindow(QWidget):
         # closed (close unsubscribes).
         subscribe(self.refresh_measurements)
         self.refresh_measurements()
+        if not self._model_check_started:
+            self._model_check_started = True
+            self._check_model()
         super().showEvent(event)
 
     # -- messages -------------------------------------------------
@@ -539,7 +628,7 @@ class ChatWindow(QWidget):
         self._work_kind = None
         self._elapsed_timer.stop()
         self._status_row.hide()
-        self._footer_label.setText(f"Model {DEFAULT_DRIVER_MODEL} - ready")
+        self._footer_label.setText(self._idle_footer_text())
         self._refresh_undo()
         self._new_action.setEnabled(True)
         self._open_action.setEnabled(True)
@@ -601,7 +690,10 @@ class ChatWindow(QWidget):
             # The loop's error is already plain words (Ollama down,
             # model missing, answer not a plan). Show it as it is.
             # No reply came back, so no reply time is recorded.
+            # The footer re-checks too, so it cannot go back to
+            # claiming the model is ready after a failure.
             self._add_message("suite", error)
+            self._check_model()
             return
         # A plan came back: the wait was a real model reply, and
         # its length is a real measurement.
@@ -793,6 +885,10 @@ class ChatWindow(QWidget):
             self._pack_window.set_project(project)
         if self._blender_test_window is not None:
             self._blender_test_window.set_project(project)
+        if self._reblend_render_window is not None:
+            self._reblend_render_window.set_project(project)
+        if self._test_runs_window is not None:
+            self._test_runs_window.set_project(project)
         self._add_message(
             "suite",
             f"Opened {project.name}. Tell me what to build, and I "
@@ -817,7 +913,16 @@ class ChatWindow(QWidget):
         name, ok = QInputDialog.getText(
             self, "New project", "What should the project be called?"
         )
-        if not ok or not name.strip():
+        if not ok:
+            return
+        if not name.strip():
+            # OK with an empty name used to abort in silence, so
+            # the tap looked broken (audit finding 9, 2026-11-19).
+            # Say plainly why nothing happened.
+            self._add_message(
+                "suite",
+                "A project needs a name, so nothing was created.",
+            )
             return
         name = name.strip()
         target, ok = QInputDialog.getItem(
@@ -831,7 +936,7 @@ class ChatWindow(QWidget):
         if not ok:
             return
         folder = QFileDialog.getExistingDirectory(
-            self, "Where should the project live?"
+            self, "Where should the project live?", str(Path.home())
         )
         if not folder:
             return
@@ -849,7 +954,7 @@ class ChatWindow(QWidget):
 
     def _on_open_project(self):
         folder = QFileDialog.getExistingDirectory(
-            self, "Open a project folder"
+            self, "Open a project folder", str(Path.home())
         )
         if not folder:
             return
@@ -913,6 +1018,38 @@ class ChatWindow(QWidget):
         self._blender_test_window.raise_()
         self._blender_test_window.activateWindow()
 
+    def _on_reblend_render_window(self):
+        if self._reblend_render_window is None:
+            self._reblend_render_window = ReblendRenderWindow()
+        self._reblend_render_window.set_project(self._project)
+        self._reblend_render_window.show()
+        self._reblend_render_window.raise_()
+        self._reblend_render_window.activateWindow()
+
+    def _on_test_runs_window(self):
+        if self._test_runs_window is None:
+            self._test_runs_window = TestRunsWindow(
+                ask_chat=self.receive_test_failure
+            )
+        self._test_runs_window.set_project(self._project)
+        self._test_runs_window.show()
+        self._test_runs_window.raise_()
+        self._test_runs_window.activateWindow()
+
+    def receive_test_failure(self, text):
+        """Put a full test failure in the input, without sending it."""
+        self._add_message(
+            "suite",
+            "The Reblend test failure is in the text box with its "
+            "full context. Read it, change it if you want, then tap Send.",
+        )
+        self._input.setText(" | ".join(str(text).splitlines()))
+        self._input.setCursorPosition(0)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self._input.setFocus()
+
     def _on_help_window(self):
         """Open the How to Use index. One window is kept and
         reused; help takes no project, so there is nothing to
@@ -963,10 +1100,14 @@ class ChatWindow(QWidget):
             ("Build Reblend pack", "", self._palette_build_reblend),
             ("Build Blender add-on", "", self._palette_build_blender),
             ("Run Blender test", "", self._palette_run_blender_test),
+            ("Run Reblend tests", "", self._palette_run_reblend_tests),
+            ("Open Reblend render window", "", self._on_reblend_render_window),
+            ("Open Test runs window", "", self._on_test_runs_window),
             ("Open Pack window", "", self._on_pack_window),
             ("Open Library window", "", self._on_library_window),
             ("Open Blender test window", "", self._on_blender_test_window),
             ("How to use", "", self._on_help_window),
+            ("Check for updates", "", self._on_check_for_updates),
             ("Quit", "Ctrl+Q", self.close),
         ])
         return commands
@@ -1034,6 +1175,16 @@ class ChatWindow(QWidget):
                 "More than one Blender add-on is built. Pick one in "
                 "the Blender test window, then tap Run test.",
             )
+
+    def _palette_run_reblend_tests(self):
+        if self._project is None:
+            self._add_message(
+                "suite",
+                "Open a Reblend project first, then run its tests.",
+            )
+            return
+        self._on_test_runs_window()
+        self._test_runs_window.run_all()
 
     # -- updates --------------------------------------------------
 
@@ -1169,6 +1320,10 @@ class ChatWindow(QWidget):
         # be refreshed, and the subscription must not keep it alive.
         # showEvent subscribes again if the window opens again.
         unsubscribe(self.refresh_measurements)
+        if self._reblend_render_window is not None:
+            self._reblend_render_window.close()
+        if self._test_runs_window is not None:
+            self._test_runs_window.close()
         if self._cancel_event is not None:
             # A build in flight stops promptly instead of running
             # on blind after the window closes.

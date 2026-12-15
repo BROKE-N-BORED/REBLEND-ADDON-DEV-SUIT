@@ -211,6 +211,18 @@ class PaletteTest(unittest.TestCase):
             ],
         )
 
+    def test_palette_shrinks_to_its_results(self):
+        # The palette sizes to the rows it shows (the 2026-11-19
+        # audit found a fixed tall box with dead space under a
+        # two-command filter).
+        palette = self._open_palette()
+        QTest.qWait(50)
+        full_height = palette.height()
+        palette._input.setText("pack")
+        QTest.qWait(50)
+        self.assertEqual(len(palette.visible_labels()), 2)
+        self.assertLess(palette.height(), full_height)
+
     def test_nonsense_query_shows_plain_no_match_line(self):
         palette = self._open_palette()
         palette._input.setText("zzzqqq")

@@ -148,16 +148,28 @@ class HelpWindow(QWidget):
         self._filter(text)
 
     def _filter(self, query):
-        """Narrow the list by substring match on the title,
-        case-insensitive. An empty query shows every entry; no
-        match says so plainly. When the picked entry is filtered
-        out, the detail goes back to the pick line — it must never
-        show an entry that is not in the list."""
+        """Narrow the list by substring match on each entry's
+        title, summary, and body, case-insensitive: a word the
+        entry explains finds it, not only a word in its title.
+        An empty query shows every entry; no match says so
+        plainly. When the picked entry is filtered out, the
+        detail goes back to the pick line — it must never show
+        an entry that is not in the list."""
         query = query.strip().lower()
         visible = 0
         for row in range(self._entry_list.count()):
             item = self._entry_list.item(row)
-            match = query in item.text().lower()
+            index = item.data(Qt.ItemDataRole.UserRole)
+            entry = (
+                self._entries[index] if index is not None else None
+            )
+            if entry is None:
+                haystack = item.text().lower()
+            else:
+                haystack = " ".join(
+                    [entry["title"], entry["summary"], entry["body"]]
+                ).lower()
+            match = query in haystack
             item.setHidden(not match)
             if match:
                 visible += 1
